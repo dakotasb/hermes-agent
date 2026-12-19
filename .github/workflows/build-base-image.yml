@@ -24,6 +24,11 @@ on:
       - 'web/**'        # the Dockerfile builds the web dashboard (tsc + vite)
       - 'ui-tui/**'     # ...and the ui-tui frontend
       - '.github/workflows/build-base-image.yml'
+  # PRs into kiri-customizations build and push a candidate image tagged
+  # pr-<head sha> (never :prod), so an upstream bump is proven to build before
+  # it merges. Same-repo PRs only: forks get no package-write token.
+  pull_request:
+    branches: [kiri-customizations]
   workflow_dispatch:
 
 permissions:
@@ -41,6 +46,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # PRs: build the head commit the pr-<sha> tag names, not the synthetic merge ref.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -52,17 +60,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Compute image tags
+        id: tags
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          img=ghcr.io/dakotasb/hermes-agent
+          if [ "$EVENT" = "pull_request" ]; then
+            echo "tags=$img:pr-$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=$img:prod,$img:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push base image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           push: true
-          tags: |
-            ghcr.io/dakotasb/hermes-agent:prod
-            ghcr.io/dakotasb/hermes-agent:${{ github.sha }}
+          tags: ${{ steps.tags.outputs.tags }}
           build-args: |
-            HERMES_GIT_SHA=${{ github.sha }}
+            HERMES_GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false   # simple single-manifest image for a clean FROM pull

@@ -10,7 +10,9 @@ REPO="/home/dakotasb/mempalace-py"
 HOME_H="/home/dakotasb/.hermes"
 STATUS="$HOME_H/mempalace_update_status.json"
 LOG="$HOME_H/logs/mempalace-update.log"
-UPSTREAM="upstream/main"
+# Track MemPalace's newest release tag (vX.Y.Z), not upstream/main. The
+# prod image pins the same kind of ref (kiri-os deploy/fly/Dockerfile MEMPALACE_REF).
+UPSTREAM="${MEMPALACE_UPDATE_REF:-}"
 MODE="${1:-apply}"
 mkdir -p "$HOME_H/logs"
 cd "$REPO" || { echo "repo missing: $REPO" >&2; exit 1; }
@@ -22,6 +24,10 @@ write_status() {
 }
 log "=== run (mode=$MODE) ==="
 if ! git fetch upstream --tags --quiet 2>>"$LOG"; then log "fetch failed"; exit 1; fi
+if [ -z "$UPSTREAM" ]; then
+  UPSTREAM=$(git tag -l 'v*' | grep -E '^v[0-9]{1,3}\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+  [ -n "$UPSTREAM" ] || { log "no release tag found"; exit 1; }
+fi
 BEHIND=$(git rev-list --count "HEAD..$UPSTREAM" 2>/dev/null || echo 0)
 AHEAD=$(git rev-list --count "$UPSTREAM..HEAD" 2>/dev/null || echo 0)
 TAG=$(git describe --tags --abbrev=0 "$UPSTREAM" 2>/dev/null || echo "unknown")
