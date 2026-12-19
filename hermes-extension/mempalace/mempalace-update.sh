@@ -25,8 +25,7 @@ write_status() {
 log "=== run (mode=$MODE) ==="
 if ! git fetch upstream --tags --quiet 2>>"$LOG"; then log "fetch failed"; exit 1; fi
 if [ -z "$UPSTREAM" ]; then
-  UPSTREAM=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' 'refs/tags/v*' \
-    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+  UPSTREAM=$(git tag -l 'v*' | grep -E '^v[0-9]{1,3}\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
   [ -n "$UPSTREAM" ] || { log "no release tag found"; exit 1; }
 fi
 BEHIND=$(git rev-list --count "HEAD..$UPSTREAM" 2>/dev/null || echo 0)

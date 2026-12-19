@@ -78,9 +78,10 @@ if ! git fetch upstream --tags --quiet 2>>"$LOG"; then
 fi
 
 if [ -z "$UPSTREAM" ]; then
-  # Newest by creation date: the retired CalVer tags (v2026.x.y) would win a version sort.
-  UPSTREAM=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' 'refs/tags/v*' \
-    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+  # Highest SemVer tag. The retired CalVer tags (v2026.x.y) are excluded by
+  # capping the major at 3 digits, so a version sort can't pick them, and a late
+  # backport on an older line (v0.23.x after v1.0.x) can't win either.
+  UPSTREAM=$(git tag -l 'v*' | grep -E '^v[0-9]{1,3}\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
   [ -n "$UPSTREAM" ] || { log "no stable upstream tag found"; exit 1; }
 fi
 BEHIND=$(git rev-list --count "HEAD..$UPSTREAM" 2>/dev/null || echo 0)
@@ -88,6 +89,13 @@ AHEAD=$(git rev-list --count "$UPSTREAM..HEAD" 2>/dev/null || echo 0)
 TAG=$(git describe --tags --abbrev=0 "$UPSTREAM" 2>/dev/null || echo "unknown")
 
 if [ "$BEHIND" = "0" ]; then
+  # A merge whose candidate push failed earlier: publish it now (idempotent).
+  if [ "$MODE" != "check" ] && ! git merge-base --is-ancestor HEAD origin/kiri-customizations 2>/dev/null \
+     && ! git ls-remote --exit-code origin "refs/heads/kiri-update/$TAG" >/dev/null 2>&1; then
+    git push origin "HEAD:refs/heads/kiri-update/$TAG" >>"$LOG" 2>&1 \
+      && log "re-pushed unpublished candidate kiri-update/$TAG" \
+      || log "push of kiri-update/$TAG failed again - non-fatal"
+  fi
   log "up to date (ahead=$AHEAD, tag=$TAG)"
   write_status false 0 "$AHEAD" "$TAG" false false false "Up to date"
   exit 0
