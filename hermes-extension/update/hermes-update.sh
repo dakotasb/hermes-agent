@@ -10,7 +10,11 @@ REPO="/home/dakotasb/hermes-agent"
 HERMES_HOME="/home/dakotasb/.hermes"
 STATUS="$HERMES_HOME/update_status.json"
 LOG="$HERMES_HOME/logs/update.log"
-UPSTREAM="upstream/main"
+# Track upstream's newest STABLE release tag (vX.Y.Z), not upstream/main.
+# Upstream moved to SemVer stable channels in v0.21.7 and lands ~600 commits/day
+# on main; following main is what left this updater stalled on conflicts.
+# Resolved after the fetch below. Override with HERMES_UPDATE_REF=<ref>.
+UPSTREAM="${HERMES_UPDATE_REF:-}"
 MODE="${1:-apply}"
 
 mkdir -p "$HERMES_HOME/logs"
@@ -54,10 +58,13 @@ finalize_applied() {
   NA=$(git rev-list --count "$UPSTREAM..HEAD" 2>/dev/null || echo 0)
   log "merge complete ${BEFORE:0:9}..${AFTER:0:9} restart=$RESTART$note"
   write_status false "$NB" "$NA" "$TAG" true false "$RESTART" "$MSG"
-  if git push origin kiri-customizations >>"$LOG" 2>&1; then
-    log "pushed kiri-customizations to origin (base image will rebuild)"
+  # Push a candidate branch, never kiri-customizations itself: a push there
+  # rebuilds the :prod base image unreviewed. Open a PR from this branch; the
+  # PR build validates the image before anything reaches prod.
+  if git push origin "HEAD:refs/heads/kiri-update/$TAG" >>"$LOG" 2>&1; then
+    log "pushed kiri-update/$TAG to origin - open a PR into kiri-customizations"
   else
-    log "push to origin failed (base image not refreshed) - non-fatal"
+    log "push of kiri-update/$TAG failed - non-fatal"
   fi
   # Restart is NOT performed here to allow a drainage check via Kiri. The
   # dashboard UpdateBanner shows a "Restart" button when restartRequired=true;
@@ -70,6 +77,12 @@ if ! git fetch upstream --tags --quiet 2>>"$LOG"; then
   exit 1
 fi
 
+if [ -z "$UPSTREAM" ]; then
+  # Newest by creation date: the retired CalVer tags (v2026.x.y) would win a version sort.
+  UPSTREAM=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' 'refs/tags/v*' \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+  [ -n "$UPSTREAM" ] || { log "no stable upstream tag found"; exit 1; }
+fi
 BEHIND=$(git rev-list --count "HEAD..$UPSTREAM" 2>/dev/null || echo 0)
 AHEAD=$(git rev-list --count "$UPSTREAM..HEAD" 2>/dev/null || echo 0)
 TAG=$(git describe --tags --abbrev=0 "$UPSTREAM" 2>/dev/null || echo "unknown")
