@@ -1,0 +1,4 @@
+name: mempalace
+version: 0.1.0
+description: "MemPalace long-term memory (Kiri OS bridge to mempalace.integrations.hermes): files every turn into the palace and recalls relevant memories before each turn."
+author: Kiri OS
